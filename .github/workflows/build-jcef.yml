@@ -336,7 +336,12 @@ jobs:
             exit 1
           fi
       - name: Install build dependencies
-        run: brew install ant ninja
+        # Homebrew does not support Intel Macs and fails to upgrade ant there, so tools that the
+        # runner image already provides must stay untouched.
+        run: |
+          for tool in ant ninja; do
+            command -v "$tool" || brew install "$tool"
+          done
       - name: Verify toolchain and generated JNI headers
         run: |
           source tools/distrib/java17_check.sh
