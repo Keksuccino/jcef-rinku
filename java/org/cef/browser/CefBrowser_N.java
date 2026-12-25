@@ -373,6 +373,8 @@ public abstract class CefBrowser_N extends CefNativeAdapter implements CefBrowse
     private void notifyBrowserCreated() {
         creationController_.succeeded();
         if (isClosing_) {
+            // CEF is still inside OnAfterCreated here and crashes if the browser disappears before
+            // that returns. N_Close therefore postpones closes requested from this call stack.
             closeNative(true);
             return;
         }

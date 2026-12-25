@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: Closing browsers during creation
+
+- Fixed a native crash in `AlloyBrowserHostImpl::CreateInternal` when a browser was closed, or its
+  client disposed, before CEF had finished creating it. Closes requested during `onAfterCreated` now
+  run right after CEF has completed the creation.
+
 ## 2026-12-25: Cookie expiry dates on Windows
 
 - Fixed `CefCookieManager.setCookie` dropping every cookie with an expiry date on Windows. Java dates

@@ -39,6 +39,12 @@ class LifeSpanHandler : public CefLifeSpanHandler {
 
   void OnAfterParentChanged(CefRefPtr<CefBrowser> browser);
 
+  // Returns true while the calling thread is inside CEF's OnAfterCreated
+  // callback for any browser. CEF still uses that browser after the callback
+  // returns, so it must not be destroyed until the creation call stack has
+  // unwound.
+  static bool IsInsideAfterCreated();
+
   void registerJBrowser(jobject browser);
   void unregisterJBrowser(jobject browser);
 

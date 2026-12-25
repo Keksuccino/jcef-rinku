@@ -13,6 +13,19 @@
 
 namespace {
 
+// Thread-confined because only the CEF UI thread runs OnAfterCreated, while
+// other threads may ask concurrently and must not see the UI thread's state.
+thread_local int t_after_created_depth = 0;
+
+class ScopedAfterCreated {
+ public:
+  ScopedAfterCreated() { ++t_after_created_depth; }
+  ~ScopedAfterCreated() { --t_after_created_depth; }
+
+  ScopedAfterCreated(const ScopedAfterCreated&) = delete;
+  ScopedAfterCreated& operator=(const ScopedAfterCreated&) = delete;
+};
+
 void ContinueCloseAfterDoClose(CefRefPtr<CefBrowser> browser) {
   REQUIRE_UI_THREAD();
   ScopedJNIEnv env;
@@ -78,6 +91,9 @@ void LifeSpanHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   ScopedJNIEnv env;
   if (!env || jbrowsers_.empty())
     return;
+
+  // Covers every Java callback below, including application handlers.
+  ScopedAfterCreated scoped_after_created;
 
   util::AddCefBrowser(browser);
 
@@ -162,6 +178,11 @@ void LifeSpanHandler::OnAfterParentChanged(CefRefPtr<CefBrowser> browser) {
 
   JNI_CALL_VOID_METHOD(env, handle_, "onAfterParentChanged",
                        "(Lorg/cef/browser/CefBrowser;)V", jbrowser.get());
+}
+
+// static
+bool LifeSpanHandler::IsInsideAfterCreated() {
+  return t_after_created_depth > 0;
 }
 
 void LifeSpanHandler::registerJBrowser(jobject browser) {

@@ -3870,6 +3870,44 @@ class ScopedJNIRegistration : public ScopedJNIObject<CefRegistration> {
                                          "CefRegistration") {}
 };
 
+// Runs on any thread. Callers on the CEF UI thread must not be inside
+// OnAfterCreated.
+void closeBrowser(CefRefPtr<CefBrowser> browser, bool force) {
+  if (!browser->IsValid())
+    return;
+  CefRefPtr<CefBrowserHost> host = browser->GetHost();
+  if (!host.get())
+    return;
+  if (force) {
+    if (host->IsWindowRenderingDisabled()) {
+      host->CloseBrowser(true);
+    } else {
+      // Destroy the native window representation.
+#if defined(OS_LINUX)
+      // Linux destruction delegates to CloseBrowser instead of destroying an OS
+      // window directly. Wait until the resulting DoClose callback has unwound
+      // before returning to the AWT close handler, which will immediately tear
+      // down the X11 parent hierarchy.
+      if (CefCurrentlyOn(TID_UI)) {
+        util::DestroyCefBrowser(browser);
+      } else {
+        std::shared_ptr<LinuxUiTaskCompletion> completion = std::make_shared<LinuxUiTaskCompletion>();
+        if (!CefPostTask(TID_UI, base::BindOnce(&DestroyLinuxBrowserAndSignal, browser, completion)) || !completion->Wait(std::chrono::seconds(5)))
+          LOG(WARNING) << "Failed or timed out closing Linux browser before "
+                          "AWT parent disposal";
+      }
+#else
+      if (CefCurrentlyOn(TID_UI))
+        util::DestroyCefBrowser(browser);
+      else
+        CefPostTask(TID_UI, base::BindOnce(&util::DestroyCefBrowser, browser));
+#endif
+    }
+  } else {
+    host->CloseBrowser(false);
+  }
+}
+
 }  // namespace
 
 JNIEXPORT jobject JNICALL Java_org_cef_browser_CefBrowser_1N_N_1ConvertBrowserSettingsForTesting(JNIEnv* env, jclass, jobject jsettings, jboolean osr, jboolean transparent) {
@@ -4261,39 +4299,21 @@ Java_org_cef_browser_CefBrowser_1N_N_1Close(JNIEnv* env,
   // Acquire an owning reference while holding the Java lifecycle monitor, then release the
   // monitor before posting, waiting or invoking CEF because close callbacks reenter Java.
   CefRefPtr<CefBrowser> browser = GetLifecycleSafeJNIBrowser(env, obj, true);
-  if (!browser.get() || !browser->IsValid())
+  if (!browser.get())
     return;
-  CefRefPtr<CefBrowserHost> host = browser->GetHost();
-  if (!host.get())
+
+  // Java closes a browser from inside OnAfterCreated when the close was
+  // requested while creation was still pending, or when an application handler
+  // closes it there. A close on the CEF UI thread can destroy the browser
+  // synchronously, but CEF dereferences it again right after OnAfterCreated
+  // returns. Posting the close lets the creation call stack unwind first.
+  if (LifeSpanHandler::IsInsideAfterCreated()) {
+    if (!CefPostTask(TID_UI, base::BindOnce(&closeBrowser, browser, force != JNI_FALSE)))
+      LOG(WARNING) << "Failed to post the close of a newly created browser";
     return;
-  if (force != JNI_FALSE) {
-    if (host->IsWindowRenderingDisabled()) {
-      host->CloseBrowser(true);
-    } else {
-      // Destroy the native window representation.
-#if defined(OS_LINUX)
-      // Linux destruction delegates to CloseBrowser instead of destroying an OS
-      // window directly. Wait until the resulting DoClose callback has unwound
-      // before returning to the AWT close handler, which will immediately tear
-      // down the X11 parent hierarchy.
-      if (CefCurrentlyOn(TID_UI)) {
-        util::DestroyCefBrowser(browser);
-      } else {
-        std::shared_ptr<LinuxUiTaskCompletion> completion = std::make_shared<LinuxUiTaskCompletion>();
-        if (!CefPostTask(TID_UI, base::BindOnce(&DestroyLinuxBrowserAndSignal, browser, completion)) || !completion->Wait(std::chrono::seconds(5)))
-          LOG(WARNING) << "Failed or timed out closing Linux browser before "
-                          "AWT parent disposal";
-      }
-#else
-      if (CefCurrentlyOn(TID_UI))
-        util::DestroyCefBrowser(browser);
-      else
-        CefPostTask(TID_UI, base::BindOnce(&util::DestroyCefBrowser, browser));
-#endif
-    }
-  } else {
-    host->CloseBrowser(false);
   }
+
+  closeBrowser(browser, force != JNI_FALSE);
 }
 
 JNIEXPORT void JNICALL
