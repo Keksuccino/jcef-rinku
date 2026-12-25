@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Cookie expiry dates on Windows
+
+- Fixed `CefCookieManager.setCookie` dropping every cookie with an expiry date on Windows. Java dates
+  now keep their full 64-bit millisecond timestamp when they are passed to CEF.
+
 ## 2026-07-29: Rinku repository and standalone JAR names
 
 - Updated the release workflow and its fail-closed publication checks for the renamed
